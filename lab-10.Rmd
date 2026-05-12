@@ -1,7 +1,7 @@
 ---
 title: "Lab 10 - Grading the professor"
-author: "Insert your name here"
-date: "Insert date here"
+author: "Barbara Mu"
+date: "05/11/2026"
 output: github_document
 ---
 
@@ -13,31 +13,210 @@ Here is a link to the [lab instructions](https://datascience4psych.github.io/Dat
 library(tidyverse) 
 library(tidymodels)
 library(openintro)
+data(evals)
+glimpse(evals)
 ```
+
+# Part 1: Getting to know the outcome
 
 ## Exercise 1
 
-*Provide your answer here.*  
-Add code chunks as needed. Don't forget to label your code chunks.
-
-
 ```{r exercise1_code}
-# Add your R code here
+ggplot(evals, aes(x = score)) +
+  geom_histogram(binwidth = 0.1, fill = "steelblue", colour = "white") +
+  labs(x = "Course evaluation score", y = "Count",
+       title = "Distribution of evaluation scores")
+evals |>
+  summarise(
+    n = n(),
+    mean = mean(score),
+    median = median(score),
+    sd = sd(score),
+    min = min(score),
+    max = max(score),
+    q25 = quantile(score, 0.25),
+    q75 = quantile(score, 0.75)
+  )
+```
+
+The distrbution of score is clearly left-skewed, with a long tail trialing down toward the lower end of the scale. The mean (≈ 4.17) sits below the median (≈ 4.30), which is the signature of a left skew. Students give scores below 3 are uncommon, and the modal range is around 4.3-4.5. Operationally, this means most of the variation we are going to try to model is happening over a narrow range near the top of the scale, so even strong predictors will only be moving us a few tenths of a point.
+
+## Exercise 2
+
+```{r exercise2_code}
+ggplot(evals, aes(x = bty_avg, y = score)) +
+  geom_point(alpha = 0.6) +
+  labs(x = "Average beauty rating (bty_avg)",
+       y = "Course evaluation score",
+       title = "Evaluation score vs. average beauty rating")
+```
+
+There is a very weak positive trend - higher beauty ratings tend to come with slightly higher evaluation scores, but the cloud is mostly noise. The points are scattered across a wide range of score for almost every value of bty_avg. We can also see clear vertical stripes at certain beauty values (because bty_avg is the average of a handful of discrete 1-10 ratings), and a lot of overplotting near the top of the score scale. Nothing here is dramatic; if there is an effect, it is small.
+
+## Exercise 3
+
+```{r}
+ggplot(evals, aes(x = bty_avg, y = score)) +
+  geom_jitter(alpha = 0.6, width = 0.15, height = 0.05) +
+  labs(x = "Average beauty rating (bty_avg)",
+       y = "Course evaluation score",
+       title = "Evaluation score vs. average beauty rating (jittered)")
+```
+
+Many professors share the same `(bty_avg, score)` pair, so plain `geom_point()` stacks them all onto a single dot - the plot looks much sparser than the data really are. Someone seeing only the non-jittered plot would underestimate the sample size and the density of the data, particularly near the top of the score range. Jitter adds a tiny random offset so that overlapping points become visible, giving an honest sense of how many observations sit in each region of the plot.
+
+# Part 2: Beauty as a predictor
+
+## Exercise 1
+
+```{r}
+m_bty <- lm(score ~ bty_avg, data = evals)
+tidy(m_bty)
+glance(m_bty)
 ```
 
 ## Exercise 2
 
-*Provide your answer here.*  
-Add code chunks as needed.
-
-```{r exercise2_code}
-# Add your R code here
+```{r}
+ggplot(evals, aes(x = bty_avg, y = score)) +
+  geom_jitter(alpha = 0.6, width = 0.15, height = 0.05) +
+  geom_smooth(method = "lm", se = FALSE, colour = "orange") +
+  labs(x = "Average beauty rating (bty_avg)",
+       y = "Course evaluation score",
+       title = "Evaluation score vs. beauty, with fitted line")
 ```
 
-## Additional Exercises
+## Exercise 3 
 
-*Repeat the format above for additional exercises.*
+- Slope: The slope is positive (~ 0.067 score points per beauty point) and statistically significant, but very small relative to the spread of scores. Beauty nudges evaluations; it does not drive them.
+- Intercept: The intercept (≈ 3.88) is the predicted score for a professor with `bty_avg = 0`, but not meaningful here, because the beauty scale only runs from roughly 1 to 9 - nobody in the data has a rating of 0, so the intercept is a mathematical artefact of extrapolating the line back to zero. It is useful for computing predictions inside the data range; it is not useful as a substantive number on its own.
+- $R^2$. The model's $R^2$ is about 0.035, meaning beauty explains roughly 3.5% of the variability in evaluation scores. About 96.5% of the variation in scores is *not* explained by beauty. So while the effect is detectable, beauty is clearly a minor piece of the story, not a "big deal".
+- Why the shading was misleading: The default `geom_smooth()` shading is a confidence band around the *mean*. It is narrow because we have ~463 observations, which is plenty to pin down the line. But that narrowness only tells us that the slope is reliably positive; it says nothing about how well the line predicts individual professors. With only 3.5% of variance explained, a tight band can be mistaken for "good model" when really we just have a precisely-estimated, very small effect.
 
-## Hint
+## Exercise 4 
+$R^2$ for `m_rank` is roughly 0.012 (about 1.2%), and for `m_tenure_eligible` it is similar. Rank explains very little of the variability in evaluation scores - even less than beauty did. The difference between groups is real but tiny relative to within-group spread.
 
-For Exercise 12, the `relevel()` function can be helpful!
+# Part 4: Multiple linear regression
+```{r}
+m_bty <- lm(score ~ bty_avg, data = evals)
+m_bty_gen <- lm(score ~ bty_avg + gender, data = evals)
+tidy(m_bty_gen)
+glance(m_bty) |> select(r.squared, adj.r.squared)
+glance(m_bty_gen) |> select(r.squared, adj.r.squared)
+```
+
+## Exercise 1 
+
+Adding `gender` increases the beauty slope slightly, from about 0.067 in `m_bty` to about 0.074 in `m_bty_gen`. The change is small but in a substantively interesting direction: once we hold gender constant, beauty appears to matter a touch *more*, not less. This happens because male professors are, on average, rated slightly higher on both beauty and evaluations; not adjusting for gender was actually *suppressing* the beauty effect a bit, not inflating it.
+
+## Exercise 2  
+
+Does gender shift the prediction at fixed beauty? Yes. The fitted model is
+
+$$
+\widehat{\text{score}} = 3.747 + 0.074 \times \text{bty_avg} + 0.172 \times \mathbb{1}(\text{male})
+$$
+
+so for two professors with the same `bty_avg`, the male professor's predicted score is about 0.17 points higher than the female professor's. Gender is doing independent work above and beyond beauty.
+
+## Exercise 3
+- `m_bty`: adjusted $R^2$ ≈ 0.033
+- `m_bty_gen`: adjusted $R^2$ ≈ 0.055
+
+Adding gender bumps adjusted $R^2$ from ~3.3% to ~5.5% - a real but modest improvement. Gender is *helping*, but beauty is not "doing most of the work" so much as neither variable is doing very much work. Together they still explain only about 5–6% of the variation in evaluations.
+
+## Exercise 4 
+```{r}
+m_bty_rank <- lm(score ~ bty_avg + rank, data = evals)
+tidy(m_bty_rank)
+glance(m_bty_rank) |> select(r.squared, adj.r.squared)
+```
+
+Interpretation:
+- Beauty slope (~ 0.068): holding rank constant, each one-point increase in average beauty is associated with about a 0.07-point increase in expected evaluation score. Almost identical to the bivariate slope, so rank is not confounding the beauty effect.
+- `ranktenured` (~ −0.161): holding beauty constant, tenured professors score about 0.16 points *lower* on evaluations than teaching faculty (the baseline). The tenure-track coefficient is similarly negative (~ −0.16), so both "research" ranks rate lower than teaching faculty even after adjusting for how attractive students rate them.
+
+# Part 5: The search for the best model
+The candidate predictors are: `rank`, `ethnicity`, `gender`, `language`, `age`, `cls_perc_eval`, `cls_did_eval`, `cls_students`, `cls_level`, `cls_profs`, `cls_credits`, `bty_avg`.
+
+## Exercise 1
+I would expect `cls_profs` (whether a class has a single professor or multiple) to be the worst predictor. There is no obvious mechanism by which a count of co-instructors should predict how students rate any individual professor's teaching - it is more of a logistical feature of the course than something students respond to evaluatively.
+
+## Exercise 2 - Check that suspicion
+
+```{r}
+m_cls_profs <- lm(score ~ cls_profs, data = evals)
+tidy(m_cls_profs)
+glance(m_cls_profs) |> select(r.squared, adj.r.squared, p.value)
+```
+
+## Exercise 3 - Which variable to drop from the full model
+If `cls_perc_eval` (percent of class that filled out evaluations) and `cls_students` (total class size) are both already in the model, then `cls_did_eval` (number of students who completed evaluations) should be excluded. By construction,
+$$
+\text{cls_did_eval} \approx \frac{\text{cls_perc_eval}}{100} \times \text{cls_students},
+$$
+
+so including all three creates near-perfect multicollinearity - `cls_did_eval` carries almost no information beyond what the other two already encode, and it would inflate standard errors and destabilise the coefficients.
+
+## Exercise 4 - Fit the full model
+```{r}
+m_full <- lm(score ~ rank + ethnicity + gender + language + age +
+               cls_perc_eval + cls_students + cls_level + cls_profs +
+               cls_credits + bty_avg,
+             data = evals)
+tidy(m_full)
+glance(m_full) |> select(r.squared, adj.r.squared)
+```
+
+## Exercise 5 - Backward selection by adjusted $R^2$
+```{r}
+m_final <- lm(score ~ ethnicity + gender + language + age +
+                cls_perc_eval + cls_credits + bty_avg,
+              data = evals)
+tidy(m_final)
+glance(m_final) |> select(r.squared, adj.r.squared)
+```
+After dropping `rank`, `cls_students`, `cls_level`, and `cls_profs` (each removal raised - or did not hurt - adjusted $R^2$), the final model is:
+
+$$
+\begin{aligned}
+\widehat{\text{score}} =\;& \beta_0
++ \beta_1\,\mathbb{1}(\text{ethnicity = not minority})
++ \beta_2\,\mathbb{1}(\text{gender = male}) \\
+& + \beta_3\,\mathbb{1}(\text{language = non-english})
++ \beta_4\,\text{age}
++ \beta_5\,\text{cls_perc_eval} \\
+& + \beta_6\,\mathbb{1}(\text{cls_credits = one credit})
++ \beta_7\,\text{bty_avg}
+\end{aligned}
+$$
+
+with approximate coefficients ($\beta_0$ ≈ 3.77, $\beta_1$ ≈ +0.16, $\beta_2$ ≈ +0.20, $\beta_3$ ≈ −0.25, $\beta_4$ ≈ −0.007, $\beta_5$ ≈ +0.005, $\beta_6$ ≈ +0.51, $\beta_7$ ≈ +0.065) and adjusted $R^2$ ≈ 0.16.
+
+## Exercise 6 - Interpret one numerical and one categorical slope
+
+- Numerical: `bty_avg` ≈ +0.065. Holding ethnicity, gender, language, age, evaluation response rate, and credit type constant, a one-point increase in average beauty is associated with about a 0.065-point increase in expected evaluation score. Same direction and roughly the same magnitude as the bivariate model - beauty's small positive effect is robust to controls.
+
+- Categorical: `cls_creditsone credit` ≈ +0.51. Holding everything else constant, one-credit courses receive evaluation scores about 0.5 points higher than multi-credit courses. This is the largest effect in the model by a wide margin, and probably reflects the fact that one-credit classes are often electives, seminars, or labs with smaller, more motivated enrolments - not that the teaching itself is dramatically better.
+
+## Exercise 7 - Profile of a high-evaluation professor at UT Austin
+Based on the final model, a professor and course associated with high evaluation scores would tend to be:
+- a male, not-minority, English-trained professor,
+- who is younger rather than older,
+- teaching a one-credit course,
+- with a higher percentage of students completing the evaluation, and
+- who is rated as more physically attractive.
+That is uncomfortable reading: most of the predictive features (gender, ethnicity, language background, age, beauty) have nothing to do with teaching quality.
+
+## Exercise 8 
+Generalising beyond UT Austin? No, I would not be comfortable generalising these conclusions to professors at other universities. Three reasons:
+1. The data are from a single institution (UT Austin) at a specific time, with its own student demographics, course catalogue, and evaluation culture. Patterns of bias and the relative size of effects can differ substantially across institutions.
+2. The beauty ratings were collected by a small panel of student raters on a particular pool of head-shots; raters at a different institution, or in a different year, might weight features differently, so even the "beauty" predictor is not a clean, transferable construct.
+3. The model only explains about 16% of the variance - the bulk of what drives evaluations is *not* captured here. Extending the conclusions assumes the unmeasured drivers behave the same way elsewhere, which we have no evidence for.
+The findings are best read as descriptive of this dataset and as a *cautionary tale* about how non-teaching attributes leak into student evaluations - not as a universal law about how attractive professors are rated everywhere.
+
+
+
+
+
+
